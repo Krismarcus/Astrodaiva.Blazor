@@ -139,12 +139,17 @@ public class ImportController(AstroDbContext db) : ControllerBase
         var snapshot = await db.AppDbSnapshots.SingleOrDefaultAsync(x => x.Id == id);
         if (snapshot is null) return NotFound();
         await db.AppDbSnapshots.Where(x => x.IsDefault).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDefault, false));
-        // ExecuteUpdate bypasses EF tracking; explicitly mark this property as modified.
-        snapshot.IsDefault = true;
-        db.Entry(snapshot).Property(x => x.IsDefault).IsModified = true;
+        var restored = new AppDbSnapshot
+        {
+            Label = $"Restored snapshot {snapshot.Id}",
+            AppDbJson = snapshot.AppDbJson,
+            CreatedUtc = DateTime.UtcNow,
+            IsDefault = true
+        };
+        db.AppDbSnapshots.Add(restored);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
-        return Ok(new { id, isDefault = true, Revision = Revision(snapshot) });
+        return Ok(new { id = restored.Id, isDefault = true, Revision = Revision(restored) });
     }
 
     [HttpDelete("snapshots/{id:long}")]

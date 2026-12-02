@@ -12,6 +12,7 @@
 @using System.Net.Http.Json
 @using System.Globalization
 @using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Forms
 
 @inject AstroDbEditService Editor
 @inject AstroDbStore Store
@@ -165,15 +166,16 @@ else
 
             <div class="backup-toolbar">
                 <input class="form-control" style="max-width:220px;" placeholder="Label" @bind="_snapshotLabel" />
-                <label style="display:flex;gap:6px;align-items:center; margin:0;">
-                    <input type="checkbox" @bind="_snapshotMakeDefault" />
-                    Default
-                </label>
-                <button class="btn btn-primary" disabled="@_busySnapshots" @onclick="CreateSnapshot">Create snapshot</button>
+                <button class="btn btn-primary" disabled="@(_busySnapshots || _publishing)" @onclick="CreateSnapshot">@(IsLt ? "Sukurti ir paskelbti" : "Create and publish snapshot")</button>
                 <button class="btn btn-outline-primary" disabled="@_busySnapshots" @onclick="RefreshSnapshots">Refresh</button>
                 <button class="btn btn-outline-secondary" disabled="@_busySnapshots" @onclick="DownloadCurrentJson">Download current JSON</button>
                 @if (_busySnapshots) { <span>Working...</span> }
             </div>
+            <p class="muted">@(IsLt ? "Nauja kopija taps viešo kalendoriaus versija ir bus įkelta atidarius administravimą." : "The new snapshot becomes the live calendar and opens by default in admin.")</p>
+            <label class="backup-toolbar">
+                @(IsLt ? "Įkelti JSON kaip juodraštį" : "Load JSON as draft")
+                <InputFile OnChange="LoadJsonDraft" accept=".json,application/json" disabled="@(_busySnapshots || _publishing || _hasChanges)" />
+            </label>
 
             <div class="backup-modal-body">
                 @if (!string.IsNullOrWhiteSpace(_snapStatus))
@@ -212,7 +214,7 @@ else
                                 <button class="btn btn-sm btn-outline-success ms-2"
                                         disabled="@(_busySnapshots || s.IsDefault)"
                                         @onclick="(() => SetDefaultSnapshot(s.Id))">
-                                    Set default
+                                    Restore and publish
                                 </button>
                                 <button class="btn btn-sm btn-danger ms-2" disabled="@_busySnapshots" @onclick="(()=>DeleteSnapshot(s.Id))">Delete</button>
                             </td>
@@ -410,7 +412,7 @@ else
                 </div>
 
                 <button class="btn btn-primary" disabled="@_interpBusy" @onclick="SaveInterpretationsToDb">
-                    Save to DB
+                    @(IsLt ? "Išsaugoti ir paskelbti kalendorių" : "Save and publish calendar")
                 </button>
             </div>
         </div>
@@ -694,14 +696,12 @@ else
 
     private async Task PublishCalendar()
     {
-        if (Store.Db is null) return;
+        if (Store.Db is null || _publishing || _busySnapshots || _interpBusy) return;
         _publishing = true; _publishStatus = "";
         var changesBeingPublished = _changeCount;
         try
         {
-            foreach (var day in Store.Db.AstroEventsDB) CalendarImporter.DetectOverrides(day);
-            CalendarImporter.ValidateDraft(Store.Db);
-            await Store.SaveSnapshotAsync($"Calendar {CalendarDisplay.Now:yyyy-MM-dd HH:mm}", true);
+            await Store.PublishSnapshotAsync($"Calendar {CalendarDisplay.Now:yyyy-MM-dd HH:mm}");
             _changeCount -= changesBeingPublished; _hasChanges = _changeCount > 0;
             _publishStatus = IsLt ? "Pakeitimai paskelbti." : "Changes published.";
         }
@@ -733,7 +733,6 @@ else
 
     // Create snapshot inputs
     private string _snapshotLabel = "ManualBackup";
-    private bool _snapshotMakeDefault = false;
 
     // ----- DIFF (minimal) -----
     private bool _showDiff;
@@ -863,8 +862,8 @@ else
     // ----- INTERPRETATIONS MODAL -----
     private async Task OpenInterpretations()
     {
-        var db = Editor.Db;
-        if (db is null)
+        if (_interpBusy || _publishing || _busySnapshots) return;
+        if (Editor.Db is null)
         {
             _interpStatus = "DB not loaded.";
             return;
@@ -1023,8 +1022,8 @@ else
 
     private async Task SaveInterpretationsToDb()
     {
-        var db = Editor.Db;
-        if (db is null)
+        if (_interpBusy || _publishing || _busySnapshots) return;
+        if (Editor.Db is null)
         {
             _interpStatus = "DB not loaded.";
             return;
@@ -1040,12 +1039,10 @@ else
             // show unsaved indicator
             MarkChanged();
 
-            // Persist via your existing snapshot mechanism
-            var label = $"Interpretations {DateTime.UtcNow:yyyy-MM-dd HH:mm}";
-            CalendarImporter.ValidateDraft(db);
-            await Store.SaveSnapshotAsync(label, setDefault: false);
-
-            _interpStatus = "Saved as a private backup. Use Publish changes when ready.";
+            var changesBeingSaved = _changeCount;
+            await Store.PublishSnapshotAsync($"Interpretations {CalendarDisplay.Now:yyyy-MM-dd HH:mm}");
+            _changeCount -= changesBeingSaved;
+            _interpStatus = IsLt ? "Kalendorius paskelbtas." : "Calendar published.";
         }
         catch (Exception ex)
         {
@@ -1421,25 +1418,18 @@ else
 
     private async Task CreateSnapshot()
     {
+        if (_busySnapshots || _publishing || _interpBusy) return;
         _busySnapshots = true;
         _snapStatus = "Creating snapshot...";
 
         try
         {
-            var db = Store.Db ?? await Store.EnsureLoadedAsync();
-            if (db is null)
-            {
-                _snapStatus = "DB not loaded.";
-                return;
-            }
-
-            CalendarImporter.ValidateDraft(db);
             var changesBeingSaved = _changeCount;
-            await Store.SaveSnapshotAsync(_snapshotLabel, _snapshotMakeDefault);
-            if (_snapshotMakeDefault) _changeCount -= changesBeingSaved;
+            await Store.PublishSnapshotAsync(_snapshotLabel);
+            _changeCount -= changesBeingSaved;
 
-            _snapStatus = "Snapshot created.";
-            await RefreshSnapshots(); // so DEFAULT badge updates immediately
+            await RefreshSnapshots();
+            _snapStatus ??= IsLt ? "Kopija sukurta ir paskelbta." : "Snapshot created and published as the default.";
         }
         catch (Exception ex)
         {
@@ -1481,6 +1471,37 @@ else
         }
     }
 
+    private async Task LoadJsonDraft(InputFileChangeEventArgs args)
+    {
+        if (_busySnapshots || _publishing || _hasChanges) return;
+        _busySnapshots = true;
+        try
+        {
+            await using var stream = args.File.OpenReadStream(maxAllowedSize: 64_000_000);
+            var draft = await JsonSerializer.DeserializeAsync<AppDB>(stream);
+            if (draft?.AstroEventsDB is not { Count: > 0 } days ||
+                days.Select(day => day.Date.Date).Distinct().Count() != days.Count ||
+                draft.HiddenYears is null || draft.AstronomyContext is null ||
+                draft.MoonDayDetailsDB is null || draft.PlanetInZodiacsDB is null || draft.PlanetInRetrogradeDetailsDB is null)
+                throw new InvalidOperationException(IsLt ? "Pasirinkite pilną kalendoriaus JSON kopiją." : "Choose a complete calendar JSON export.");
+
+            CalendarImporter.ValidateDraft(draft);
+            Store.SetDb(draft);
+            LoadByDate();
+            _changeCount = 1;
+            _snapshotLabel = System.IO.Path.GetFileNameWithoutExtension(args.File.Name);
+            _snapStatus = IsLt ? "JSON įkeltas kaip juodraštis. Peržiūrėkite ir paskelbkite." : "JSON loaded as a draft. Review it before publishing.";
+        }
+        catch (Exception ex)
+        {
+            _snapStatus = ex.Message;
+        }
+        finally
+        {
+            _busySnapshots = false;
+        }
+    }
+
     private async Task DeleteSnapshot(long id)
     {
         _busySnapshots = true;
@@ -1506,8 +1527,9 @@ else
 
     private async Task SetDefaultSnapshot(long id)
     {
+        if (_busySnapshots || _publishing || _interpBusy) return;
         _busySnapshots = true;
-        _snapStatus = "Setting default snapshot...";
+        _snapStatus = "Restoring and publishing snapshot...";
 
         try
         {
@@ -1516,8 +1538,8 @@ else
             Store.AcceptPublishedDraft();
             LoadByDate();
             _hasChanges = false; _changeCount = 0;
-            _snapStatus = $"Snapshot {id} is now DEFAULT.";
             await RefreshSnapshots();
+            _snapStatus ??= $"Snapshot {id} restored and published.";
         }
         catch (Exception ex)
         {

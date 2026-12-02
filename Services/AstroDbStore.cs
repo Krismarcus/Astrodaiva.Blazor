@@ -33,7 +33,7 @@ public class AstroDbStore
     public AppDB? PublishedDb { get; private set; }
     public async Task BeginEditingAsync()
     {
-        if (_editing) return;
+        if (_editing && DraftChangeCount > 0) return;
         var result = await _api.GetAdminDefaultSnapshotAsync();
         var full = result.Json is null ? new AppDB { AstroEventsDB = new(), MoonDayDetailsDB = new(), PlanetInZodiacsDB = new(), PlanetInRetrogradeDetailsDB = new() }
             : Deserialize(result.Json) ?? throw new InvalidOperationException("Could not load the full admin calendar.");
@@ -361,6 +361,14 @@ public class AstroDbStore
     {
         Db = newDb;
         Changed?.Invoke();
+    }
+
+    public Task<string> PublishSnapshotAsync(string? label)
+    {
+        if (Db is null) throw new InvalidOperationException("DB not loaded");
+        foreach (var day in Db.AstroEventsDB) CalendarImporter.DetectOverrides(day);
+        CalendarImporter.ValidateDraft(Db);
+        return SaveSnapshotAsync(label, setDefault: true);
     }
 
     public async Task<string> SaveSnapshotAsync(string? label, bool setDefault)

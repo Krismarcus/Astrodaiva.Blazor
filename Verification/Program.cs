@@ -206,6 +206,10 @@ var nextRevision = (await http.GetAsync("api/import/default")).Headers.ETag!.Tag
 var firstPublishId = JsonDocument.Parse(await publish.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetInt64();
 var rollback = await http.PostAsJsonAsync($"api/import/snapshots/{firstPublishId}/set-default", new { baseRevision = nextRevision });
 Check(rollback.IsSuccessStatusCode && await http.GetStringAsync("api/import/default") == before, "rollback restores exact prior snapshot");
+var restoredBackups = (await http.GetFromJsonAsync<List<Astrodaiva.Blazor.Services.AstroApiClient.SnapshotItemDto>>("api/import/snapshots"))!;
+Check(restoredBackups[0].Id > firstPublishId && restoredBackups[0].IsDefault &&
+      !restoredBackups.Single(s => s.Id == firstPublishId).IsDefault,
+    "restoring an older calendar creates the newest default and keeps the original backup");
 var withoutMetadata = CalendarImporter.Clone(freshPayload); foreach (var d in withoutMetadata.AstroEventsDB) d.Astronomy = null;
 Check((await http.PostAsJsonAsync("api/import/full-sync", new { label = "Old browser", setDefault = true, json = JsonSerializer.Serialize(withoutMetadata), baseRevision = revision })).StatusCode == HttpStatusCode.Conflict, "older clients cannot discard astronomy metadata");
 http.DefaultRequestHeaders.Authorization = null;
@@ -244,8 +248,12 @@ await store.RetryDefaultSnapshotAsync(); await store.BeginEditingAsync();
 Check(store.Db.HiddenYears.Count == 0 && store.DraftChangeCount == 2, "public refresh and returning to admin preserve the current draft");
 await store.SaveSnapshotAsync("Private edited draft", false);
 Check((await http.GetFromJsonAsync<AppDB>("api/import/default"))!.AstroEventsDB.Count == 1, "saving a private draft does not change live year visibility");
-await store.SaveSnapshotAsync("Show all years", true);
+await store.PublishSnapshotAsync("Show all years");
 Check(store.PublishedDb!.AstroEventsDB.Count == 32 && (await http.GetFromJsonAsync<AppDB>("api/import/default"))!.AstroEventsDB.Count == 32, "publishing makes selected years visible in both API and client");
+var reopenedStore = new Astrodaiva.Blazor.Services.AstroDbStore(localLibrary, storeApi);
+await reopenedStore.BeginEditingAsync();
+Check(reopenedStore.Db!.AstroEventsDB.Single(d => d.Date.Year == 2027).Barber == ActivityQuality.Bad &&
+      reopenedStore.Db.HiddenYears.Count == 0, "opening admin loads the newest published snapshot and its saved activity ratings");
 store.Db.HiddenYears = new() { 2025, 2026, 2027 };
 await store.SaveSnapshotAsync("Hide all years", true);
 Check(store.PublishedDb!.AstroEventsDB.Count == 0 && store.Db.AstroEventsDB.Count == 32 && (await http.GetFromJsonAsync<AppDB>("api/import/default"))!.AstroEventsDB.Count == 0, "all years can be hidden while their full data remains editable");
