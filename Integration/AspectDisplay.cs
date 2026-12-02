@@ -5,6 +5,22 @@ namespace Astrodaiva.Blazor.Integration;
 
 public static class AspectDisplay
 {
+    public static bool IsVisible(Planet first, Planet second, AspectSymbol aspect)
+    {
+        if (!Enum.IsDefined(first) || !Enum.IsDefined(second) || Symbol(aspect).Length == 0) return false;
+
+        // Lunar nodes only form displayed conjunctions with the Sun, Moon or planets.
+        if (first is Planet.Rahu or Planet.Ketu)
+            return aspect == AspectSymbol.Conjunction && second is >= Planet.Sun and <= Planet.Pluto;
+        if (second is Planet.Rahu or Planet.Ketu)
+            return aspect == AspectSymbol.Conjunction && first is >= Planet.Sun and <= Planet.Pluto;
+
+        if (first is Planet.Selena or Planet.Lilith || second is Planet.Selena or Planet.Lilith)
+            return aspect == AspectSymbol.Conjunction;
+
+        return true;
+    }
+
     public static string Symbol(AspectSymbol aspect) => aspect switch
     {
         AspectSymbol.Conjunction => "☌",
@@ -36,7 +52,7 @@ public static class AspectDisplay
             }
         }
 
-        return aspects.Where(e => Symbol(e.AspectSymbol).Length > 0 && Enum.IsDefined(e.Planet1) && Enum.IsDefined(e.Planet2))
+        return aspects.Where(e => IsVisible(e.Planet1, e.Planet2, e.AspectSymbol))
             // Keep separate occurrences of the same aspect; untimed legacy entries follow exact events.
             .DistinctBy(e => (e.Planet1, e.Planet2, e.AspectSymbol, e.AtUtc))
             .OrderBy(e => e.AtUtc ?? DateTimeOffset.MaxValue).ToList();

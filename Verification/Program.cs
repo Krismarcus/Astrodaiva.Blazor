@@ -64,7 +64,7 @@ var hiddenTextPublicCopy = CalendarVisibility.PublicCopy(aspectDraft);
 Check(Day(hiddenTextPublicCopy, 11).HideEventText && Day(hiddenTextPublicCopy, 11).EventTextEn == "My EN title" && !Day(imported.Draft, 12).HideEventText, "No Text visibility survives publication without deleting text or hiding other dates");
 var aspectDay = aspectDraft.AstroEventsDB.First(d => d.Astronomy!.Events.Any(e => e.Type == "aspect"));
 var originalAspects = AspectDisplay.ForDate(aspectDraft, aspectDay.Date);
-Check(originalAspects.Count > 0 && originalAspects.Count == aspectDay.PlanetEvents.Select(e => (e.Planet1, e.Planet2, e.AspectSymbol)).Distinct().Count(), "imported aspects appear once instead of duplicating their legacy projection");
+Check(originalAspects.Count > 0 && originalAspects.Count == aspectDay.PlanetEvents.Where(e => AspectDisplay.IsVisible(e.Planet1, e.Planet2, e.AspectSymbol)).Select(e => (e.Planet1, e.Planet2, e.AspectSymbol)).Distinct().Count(), "visible imported aspects appear once instead of duplicating their legacy projection");
 aspectDay.Astronomy!.Events.RemoveAll(e => e.Type == "aspect");
 Check(AspectDisplay.ForDate(aspectDraft, aspectDay.Date).Count == 0 && aspectDay.PlanetEvents.Count > 0, "deleted imported aspects cannot reappear from stale legacy data");
 var legacyAspects = Empty();
@@ -139,6 +139,7 @@ Check(CalendarVisibility.Nearest(new(2028, 2, 29), new[] { 2026 }) == new DateTi
 Check(CalendarImporter.Preview(visibilityDraft, response, 2026, 9, false).Draft.HiddenYears.SequenceEqual(new[] { 2026 }), "import preserves year visibility settings");
 RetrogradeChecks.Run(Check);
 AspectChecks.Run(Check);
+PlanetTimelineChecks.Run(Check);
 DiamondMigrationChecks.Run(Check, diamondResponse, yearlyImport);
 await DiamondMigrationChecks.CheckProxyErrors(Check);
 if (args.Contains("--calculations-only"))

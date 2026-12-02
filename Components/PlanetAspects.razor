@@ -8,19 +8,19 @@
 
 @if (Db.ShowAspectSymbols)
 {
-    var aspects = AspectDisplay.ForDate(Db, Date);
-    @if (aspects.Count > 0)
+    var entries = PlanetTimelineDisplay.ForDate(Db, Date);
+    @if (entries.Count > 0)
     {
-        <section class="planet-aspect-section" aria-label="@(IsLt ? "Planetų aspektai" : "Planetary aspects")">
-            <ol class="planet-aspect-frames" role="list" style="@($"grid-template-rows: repeat({aspects.Count + 1}, var(--aspect-step));")">
-                @for (var index = 0; index < aspects.Count; index++)
+        <section class="planet-aspect-section" aria-label="@(IsLt ? "Planetų aspektai ir Zodiako ženklų keitimai" : "Planetary aspects and zodiac sign changes")">
+            <ol class="planet-aspect-frames" role="list" style="@($"grid-template-rows: repeat({entries.Count + 1}, var(--aspect-step));")">
+                @for (var index = 0; index < entries.Count; index++)
                 {
-                    var aspect = aspects[index];
+                    var entry = entries[index];
                     var row = $"grid-row: {index + 1} / span 2;";
-                    var label = AccessibleLabel(aspect);
+                    var label = AccessibleLabel(entry);
                     <li class="planet-aspect-item @(index % 2 == 0 ? "planet-aspect-item--left" : "planet-aspect-item--right")" aria-label="@label">
                         <span class="astro-frame aspect-pair" style="@row" title="@label">
-                            @if (aspect.LocalTime is { } local)
+                            @if (entry.LocalTime is { } local)
                             {
                                 <time class="aspect-pair__time" datetime="@local.ToString("O", CultureInfo.InvariantCulture)">@local.ToString("HH:mm", CultureInfo.InvariantCulture)</time>
                             }
@@ -29,9 +29,17 @@
                                 <span class="aspect-pair__time" aria-label="@TimeUnavailable">—</span>
                             }
                             <span class="aspect-pair__icons" aria-hidden="true">
-                                @PlanetIcon(aspect.Planet1)
-                                <span class="aspect-pair__symbol">@AspectDisplay.Symbol(aspect.AspectSymbol)</span>
-                                @PlanetIcon(aspect.Planet2)
+                                @PlanetIcon(entry.Planet)
+                                @if (entry.EnteredSign is { } sign)
+                                {
+                                    <span class="aspect-pair__symbol">→</span>
+                                    <span class="aspect-pair__planet"><img src="@($"img/zodiac/{EnumText.GetZodiacKey(sign)}.png")" alt="" width="20" height="20" /></span>
+                                }
+                                else if (entry.Aspect is { } aspect && entry.OtherPlanet is { } other)
+                                {
+                                    <span class="aspect-pair__symbol">@AspectDisplay.Symbol(aspect)</span>
+                                    @PlanetIcon(other)
+                                }
                             </span>
                         </span>
                         <span class="planet-aspect-anchor" style="@row" aria-hidden="true"><span class="planet-aspect-dot"></span></span>
@@ -57,20 +65,22 @@
             <img src="@($"img/zodiac/{planet.ToString().ToLowerInvariant()}.png")" alt="" width="20" height="20" />
         }
     </span>;
-    private string AccessibleLabel(AspectOccurrence aspect)
+    private string AccessibleLabel(PlanetTimelineEntry entry)
     {
-        var name = (aspect.AspectSymbol, IsLt) switch
+        var name = (entry.Aspect, IsLt) switch
         {
             (AspectSymbol.Conjunction, true) => "jungtis",
             (AspectSymbol.Opposition, true) => "opozicija",
             (AspectSymbol.Trine, true) => "trigonas",
             (AspectSymbol.Square, true) => "kvadratūra",
             (AspectSymbol.Sextile, true) => "sekstilis",
-            _ => aspect.AspectSymbol.ToString().ToLowerInvariant()
+            _ => entry.Aspect?.ToString().ToLowerInvariant()
         };
-        var time = aspect.LocalTime is { } local
+        var time = entry.LocalTime is { } local
             ? $"{local.ToString("HH:mm:ss zzz", CultureInfo.InvariantCulture)} ({(IsLt ? "Vilniaus laikas" : "Vilnius time")})"
             : TimeUnavailable;
-        return $"{EnumText.GetPlanetName(aspect.Planet1)} {name} {EnumText.GetPlanetName(aspect.Planet2)} · {time}";
+        if (entry.EnteredSign is { } sign)
+            return $"{EnumText.GetPlanetName(entry.Planet)} · {(IsLt ? "Zodiako ženklo keitimas" : "Zodiac sign change")}: {EnumText.GetZodiacName(sign)} · {time}";
+        return $"{EnumText.GetPlanetName(entry.Planet)} {name} {EnumText.GetPlanetName(entry.OtherPlanet!.Value)} · {time}";
     }
 }
