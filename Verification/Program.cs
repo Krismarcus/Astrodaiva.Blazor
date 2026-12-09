@@ -137,6 +137,14 @@ Check(CalendarVisibility.Move(new(2026, 12, 31), 1, new[] { 2026, 2028 }, true) 
 Check(CalendarVisibility.Move(new(2026, 1, 1), -1, new[] { 2026 }, true) is null && CalendarVisibility.Move(new(2026, 12, 31), 1, new[] { 2026 }, false) is null && CalendarVisibility.Move(new(2026, 9, 1), 1, Array.Empty<int>(), true) is null, "calendar navigation stops at available boundaries including an empty calendar");
 Check(CalendarVisibility.Nearest(new(2028, 2, 29), new[] { 2026 }) == new DateTime(2026, 2, 28), "opening a hidden leap year chooses a valid visible date");
 Check(CalendarImporter.Preview(visibilityDraft, response, 2026, 9, false).Draft.HiddenYears.SequenceEqual(new[] { 2026 }), "import preserves year visibility settings");
+var activityDraft = CalendarImporter.Clone(draft);
+Check(CalendarVisibility.Activities(activityDraft).SequenceEqual(CalendarVisibility.CalendarActivities),
+    "older calendars show all activities by default");
+activityDraft.HiddenActivities.Add(ActivitySymbol.Barber);
+var reimportedActivityDraft = CalendarImporter.Preview(activityDraft, response, 2026, 9, true).Draft;
+Check(!CalendarVisibility.Activities(reimportedActivityDraft).Contains(ActivitySymbol.Barber)
+    && CalendarVisibility.Activities(reimportedActivityDraft, preview: true).Contains(ActivitySymbol.Barber),
+    "a month reimport retains public activity visibility and admin still shows all activities");
 RetrogradeChecks.Run(Check);
 AspectChecks.Run(Check);
 PlanetTimelineChecks.Run(Check);
@@ -241,19 +249,30 @@ using var localLibrary = new HttpClient(new LibraryHandler(JsonSerializer.Serial
 var store = new Astrodaiva.Blazor.Services.AstroDbStore(localLibrary, storeApi);
 await store.EnsurePublicLoadedAsync(); await store.BeginEditingAsync();
 store.Db!.HiddenYears.Clear();
+store.Db.HiddenActivities.Add(ActivitySymbol.Barber);
 store.Db.AstroEventsDB.Single(d => d.Date.Year == 2027).Barber = ActivityQuality.Bad;
-store.DraftChangeCount = 2;
+store.DraftChangeCount = 3;
 Check(store.PublishedDb!.AstroEventsDB.Count == 1 && store.PublishedDb.AstroEventsDB[0].Barber == ActivityQuality.Good, "admin visibility and rating edits do not leak into public views");
+Check(CalendarVisibility.IsActivityVisible(store.PublishedDb, ActivitySymbol.Barber),
+    "an unpublished activity change does not affect the public calendar");
 await store.RetryDefaultSnapshotAsync(); await store.BeginEditingAsync();
-Check(store.Db.HiddenYears.Count == 0 && store.DraftChangeCount == 2, "public refresh and returning to admin preserve the current draft");
+Check(store.Db.HiddenYears.Count == 0 && store.DraftChangeCount == 3, "public refresh and returning to admin preserve the current draft");
 await store.SaveSnapshotAsync("Private edited draft", false);
 Check((await http.GetFromJsonAsync<AppDB>("api/import/default"))!.AstroEventsDB.Count == 1, "saving a private draft does not change live year visibility");
 await store.PublishSnapshotAsync("Show all years");
-Check(store.PublishedDb!.AstroEventsDB.Count == 32 && (await http.GetFromJsonAsync<AppDB>("api/import/default"))!.AstroEventsDB.Count == 32, "publishing makes selected years visible in both API and client");
+var publishedCalendar = (await http.GetFromJsonAsync<AppDB>("api/import/default"))!;
+Check(store.PublishedDb!.AstroEventsDB.Count == 32 && publishedCalendar.AstroEventsDB.Count == 32, "publishing makes selected years visible in both API and client");
+Check(!CalendarVisibility.IsActivityVisible(store.PublishedDb, ActivitySymbol.Barber)
+    && !CalendarVisibility.IsActivityVisible(publishedCalendar, ActivitySymbol.Barber)
+    && CalendarVisibility.IsActivityVisible(publishedCalendar, ActivitySymbol.Beauty),
+    "publishing makes only the chosen activity hidden in the public calendar");
 var reopenedStore = new Astrodaiva.Blazor.Services.AstroDbStore(localLibrary, storeApi);
 await reopenedStore.BeginEditingAsync();
 Check(reopenedStore.Db!.AstroEventsDB.Single(d => d.Date.Year == 2027).Barber == ActivityQuality.Bad &&
       reopenedStore.Db.HiddenYears.Count == 0, "opening admin loads the newest published snapshot and its saved activity ratings");
+Check(reopenedStore.Db.HiddenActivities.SetEquals(new[] { ActivitySymbol.Barber })
+    && CalendarVisibility.Activities(reopenedStore.Db, preview: true).Contains(ActivitySymbol.Barber),
+    "activity settings and hidden activity ratings are retained for admin");
 store.Db.HiddenYears = new() { 2025, 2026, 2027 };
 await store.SaveSnapshotAsync("Hide all years", true);
 Check(store.PublishedDb!.AstroEventsDB.Count == 0 && store.Db.AstroEventsDB.Count == 32 && (await http.GetFromJsonAsync<AppDB>("api/import/default"))!.AstroEventsDB.Count == 0, "all years can be hidden while their full data remains editable");
@@ -261,6 +280,9 @@ var draftRevision = storeApi.PublishedRevision;
 await http.PostAsJsonAsync($"api/import/snapshots/{firstPublishId}/set-default", new { baseRevision = draftRevision });
 await store.RetryDefaultSnapshotAsync();
 Check(storeApi.PublishedRevision == draftRevision && store.Db.HiddenYears.Count == 3 && store.PublishedDb!.AstroEventsDB.Count == 30, "a live refresh cannot silently rebase a stale admin draft");
+Check(CalendarVisibility.IsActivityVisible(store.PublishedDb, ActivitySymbol.Barber)
+    && !CalendarVisibility.IsActivityVisible(store.Db, ActivitySymbol.Barber),
+    "restoring an older public snapshot restores its activity visibility and leaves the draft intact");
 try { await store.SaveSnapshotAsync("Stale admin publish", true); Check(false, "stale client draft rejected"); }
 catch (InvalidOperationException) { Check(true, "client rejects stale publication after another admin changes the live calendar"); }
 await app.StopAsync(); await app.DisposeAsync(); await connection.DisposeAsync();

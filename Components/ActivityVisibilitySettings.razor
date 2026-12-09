@@ -1,0 +1,32 @@
+@using Astrodaiva.Blazor.Utils
+@using Astrodaiva.Data.Enums
+@using Astrodaiva.Data.Models
+@using System.Globalization
+
+<details class="admin-activity-visibility">
+    <summary>@(IsLt ? "Veiklos viešame kalendoriuje" : "Activities on the public calendar")</summary>
+    <p class="muted">@(IsLt ? "Pažymėtos veiklos bus rodomos lankytojams paskelbus pakeitimus." : "Checked activities will appear to visitors after you publish.")</p>
+    <div class="admin-activity-visibility__options">
+        @foreach (var activity in CalendarVisibility.CalendarActivities)
+        {
+            <label @key="activity">
+                <input type="checkbox" checked="@CalendarVisibility.IsActivityVisible(Db, activity)"
+                       @onchange="args => SetVisible(activity, args.Value is true)" />
+                @EnumText.GetActivityName(activity)
+            </label>
+        }
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public AppDB Db { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private bool IsLt => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "lt";
+
+    private async Task SetVisible(ActivitySymbol activity, bool visible)
+    {
+        var hidden = Db.HiddenActivities ??= new();
+        var changed = visible ? hidden.Remove(activity) : hidden.Add(activity);
+        if (changed) await Changed.InvokeAsync();
+    }
+}

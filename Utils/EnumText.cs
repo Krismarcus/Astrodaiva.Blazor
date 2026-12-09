@@ -144,7 +144,14 @@ namespace Astrodaiva.Blazor.Utils
             ActivitySymbol.Technologies => "Technologijos",
             ActivitySymbol.Travel => "Kelionės",
             _ => symbol.ToString()
-        } : symbol.ToString();
+        } : symbol switch
+        {
+            ActivitySymbol.BuyStuff => "Purchases",
+            ActivitySymbol.ImportantTasks => "Important tasks",
+            ActivitySymbol.NewIdeas => "New ideas",
+            ActivitySymbol.Technologies => "Technology",
+            _ => symbol.ToString()
+        };
 
         public static string GetActivityQualityName(ActivityQuality quality) => IsLithuanian ? quality switch
         {

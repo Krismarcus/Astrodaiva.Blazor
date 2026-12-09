@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Astrodaiva.Data.Enums;
 
 namespace Astrodaiva.Data.Models
 {
@@ -6,6 +7,7 @@ namespace Astrodaiva.Data.Models
     {
         public bool ShowExactEvents { get; set; }
         public bool ShowAspectSymbols { get; set; }
+        public HashSet<ActivitySymbol> HiddenActivities { get; set; } = new();
         public List<int> HiddenYears { get; set; } = new();
         public List<AstroEvent> AstronomyContext { get; set; } = new();
         public ObservableCollection<AstroEvent> AstroEventsDB { get; set; }

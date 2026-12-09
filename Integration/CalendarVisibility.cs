@@ -1,12 +1,34 @@
+using Astrodaiva.Data.Enums;
 using Astrodaiva.Data.Models;
 
 namespace Astrodaiva.Blazor.Integration;
 
 public static class CalendarVisibility
 {
+    public static IReadOnlyList<ActivitySymbol> CalendarActivities { get; } = Array.AsReadOnly(new[]
+    {
+        ActivitySymbol.ImportantTasks,
+        ActivitySymbol.Contracts,
+        ActivitySymbol.BuyStuff,
+        ActivitySymbol.Meetings,
+        ActivitySymbol.Technologies,
+        ActivitySymbol.Love,
+        ActivitySymbol.Beauty,
+        ActivitySymbol.Barber,
+        ActivitySymbol.Gardening,
+        ActivitySymbol.Travel,
+    });
+
     public static int[] Years(AppDB? db, bool preview = false) => db?.AstroEventsDB?
         .Select(day => day.Date.Year).Distinct().Where(year => preview || !db.HiddenYears.Contains(year))
         .OrderBy(year => year).ToArray() ?? Array.Empty<int>();
+
+    public static bool IsActivityVisible(AppDB? db, ActivitySymbol activity) =>
+        db?.HiddenActivities?.Contains(activity) != true;
+
+    public static IReadOnlyList<ActivitySymbol> Activities(AppDB? db, bool preview = false) => preview
+        ? CalendarActivities
+        : CalendarActivities.Where(activity => IsActivityVisible(db, activity)).ToArray();
 
     public static AppDB PublicCopy(AppDB draft)
     {

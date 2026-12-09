@@ -56,7 +56,7 @@ else
                             var moonDayNumber = cardMoonDay?.NewMoonDay;
                             var isFirstMoonDay = moonDayNumber == 1 || cardMoonDay is { IsTripleMoonDay: true, MiddleMoonDay: 1 };
                             string? moonDay = moonDayNumber is int lunarNumber ? GetMoonDayKey(lunarNumber) : null;
-                            var q = GetActivityQuality(e, _selectedActivity);
+                            var q = _selectedActivity is { } activity ? GetActivityQuality(e, activity) : ActivityQuality.None;
                             var qClass = GetQualityClass(q);
                             var showIndicator = q == ActivityQuality.Good || q == ActivityQuality.Bad;
 
@@ -88,28 +88,29 @@ else
                 </div>
             </div>
 
-            <!-- Activity selector (left side, under day cards) -->
-            <div class="activity-selector activity-selector--inline">
-                <div class="activity-selector__title">@(IsLt ? "Pasirinkite veiklą" : "Select activity")</div>
-                <div class="activity-grid js-activity-grid">
-                    <span class="activity-grid__slider" aria-hidden="true"></span>
-                    @foreach (var a in _activities)
-                    {
-                        var sel = a == _selectedActivity ? "selected" : "";
-                        var activityTitle = EnumText.GetActivityName(a);
-
-                        <button type="button"
-                                class="activity-btn @sel" data-activity-btn="true"
-                                title="@activityTitle"
-                                @onclick="(() => SelectActivity(a))">
-                            <span class="activity-btn__icon" aria-hidden="true">
-                                <img class="activity-icon-img" src="@GetActivityIconPath(a)" alt="" />
-                            </span>
-                            <span class="activity-btn__label">@GetActivityShortLabel(a)</span>
-                        </button>
-                    }
+            @if (_visibleActivities.Count > 0)
+            {
+                <div class="activity-selector activity-selector--inline">
+                    <div class="activity-selector__title">@(IsLt ? "Pasirinkite veiklą" : "Select activity")</div>
+                    <div class="activity-grid js-activity-grid">
+                        <span class="activity-grid__slider" aria-hidden="true"></span>
+                        @foreach (var a in _visibleActivities)
+                        {
+                            var selected = a == _selectedActivity;
+                            <button @key="a" type="button"
+                                    class="activity-btn @(selected ? "selected" : "")" data-activity-btn="true"
+                                    title="@EnumText.GetActivityName(a)"
+                                    aria-pressed="@(selected ? "true" : "false")"
+                                    @onclick="(() => SelectActivity(a))">
+                                <span class="activity-btn__icon" aria-hidden="true">
+                                    <img class="activity-icon-img" src="@GetActivityIconPath(a)" alt="" />
+                                </span>
+                                <span class="activity-btn__label">@GetActivityShortLabel(a)</span>
+                            </button>
+                        }
+                    </div>
                 </div>
-            </div>
+            }
         </div>
 
         <!-- RIGHT: desktop-only panel -->
@@ -187,20 +188,8 @@ else
     private int _selectedDay;
 
     // Activity selector state (used for calendar dots)
-    private ActivitySymbol _selectedActivity = ActivitySymbol.ImportantTasks;
-    private static readonly ActivitySymbol[] _activities = new[]
-    {
-        ActivitySymbol.ImportantTasks,
-        ActivitySymbol.Contracts,
-        ActivitySymbol.BuyStuff,
-        ActivitySymbol.Meetings,
-        ActivitySymbol.Technologies,
-        ActivitySymbol.Love,
-        ActivitySymbol.Beauty,
-        ActivitySymbol.Barber,
-        ActivitySymbol.Gardening,
-        ActivitySymbol.Travel,
-    };
+    private ActivitySymbol? _selectedActivity = ActivitySymbol.ImportantTasks;
+    private IReadOnlyList<ActivitySymbol> _visibleActivities = Array.Empty<ActivitySymbol>();
 
     // UI state: no JS — CSS shows overlay only on ≤900px
     private bool _overlayOpen;
@@ -396,6 +385,7 @@ else
     {
         if (PreviewDb is null) Store.Changed += OnStoreChanged;
         _db = PreviewDb ?? await Store.EnsurePublicLoadedAsync();
+        UpdateVisibleActivities();
         _current = CalendarVisibility.Nearest(InitialDate ?? CalendarDisplay.Today, AvailableYears);
         _year = _current.Year;
         _month = _current.Month;
@@ -420,6 +410,7 @@ else
     private void OnStoreChanged()
     {
         _db = Store.PublishedDb;
+        UpdateVisibleActivities();
         var date = CalendarVisibility.Nearest(_current, AvailableYears);
         _year = date.Year; _month = date.Month; _selectedDay = date.Day;
         RecomputeMonth();
@@ -533,6 +524,13 @@ else
         await InvokeAsync(StateHasChanged);
     }
 
+    private void UpdateVisibleActivities()
+    {
+        _visibleActivities = CalendarVisibility.Activities(_db, PreviewDb is not null);
+        if (_selectedActivity is not { } selected || !_visibleActivities.Contains(selected))
+            _selectedActivity = _visibleActivities.Count > 0 ? _visibleActivities[0] : null;
+    }
+
     private static string GetActivityIconPath(ActivitySymbol a) => a switch
     {
         ActivitySymbol.Barber => "img/activity/barber.svg",
@@ -595,42 +593,29 @@ else
         _ => "none"
     };
 
-    private string GetQualityTitle(ActivityQuality q)
-        => q switch
+    private string? GetQualityTitle(ActivityQuality q)
+    {
+        if (_selectedActivity is not { } activity) return null;
+        var label = GetActivityShortLabel(activity);
+        return q switch
         {
-            ActivityQuality.Good => IsLt ? $"{GetActivityShortLabel(_selectedActivity)}: palanku" : $"{GetActivityShortLabel(_selectedActivity)}: Good",
-            ActivityQuality.Bad => IsLt ? $"{GetActivityShortLabel(_selectedActivity)}: nepalanku" : $"{GetActivityShortLabel(_selectedActivity)}: Bad",
-            ActivityQuality.Neutral => IsLt ? $"{GetActivityShortLabel(_selectedActivity)}: neutralu" : $"{GetActivityShortLabel(_selectedActivity)}: Neutral",
-            _ => $"{GetActivityShortLabel(_selectedActivity)}: —"
+            ActivityQuality.Good => IsLt ? $"{label}: palanku" : $"{label}: Good",
+            ActivityQuality.Bad => IsLt ? $"{label}: nepalanku" : $"{label}: Bad",
+            ActivityQuality.Neutral => IsLt ? $"{label}: neutralu" : $"{label}: Neutral",
+            _ => $"{label}: —"
         };
+    }
     
     private List<ActivityTagItem> GetActivityTags(AstroEvent? e)
     {
         if (e is null) return new List<ActivityTagItem>();
 
-        return _activities
+        return _visibleActivities
             .Select(a => new { A = a, Q = GetActivityQuality(e, a) })
             .Where(x => x.Q == ActivityQuality.Good || x.Q == ActivityQuality.Bad)
-            .Select(x => new ActivityTagItem(x.A, x.Q, GetActivityDisplayName(x.A)))
+            .Select(x => new ActivityTagItem(x.A, x.Q, EnumText.GetActivityName(x.A)))
             .ToList();
     }
-
-    private string GetActivityDisplayName(ActivitySymbol activity)
-        => IsLt ? EnumText.GetActivityName(activity) : activity switch
-        {
-            ActivitySymbol.Barber => "Barber",
-            ActivitySymbol.Beauty => "Beauty",
-            ActivitySymbol.BuyStuff => "Purchases",
-            ActivitySymbol.Contracts => "Contracts",
-            ActivitySymbol.ImportantTasks => "Important tasks",
-            ActivitySymbol.Love => "Love",
-            ActivitySymbol.Meetings => "Meetings",
-            ActivitySymbol.NewIdeas => "New ideas",
-            ActivitySymbol.Gardening => "Gardening",
-            ActivitySymbol.Technologies => "Technology",
-            ActivitySymbol.Travel => "Travel",
-            _ => activity.ToString()
-        };
 
 
 
@@ -820,7 +805,7 @@ else
         @{
             var activityTags = GetActivityTags(first);
         }
-        <div class="gb-tags-wrap">
+        <div class="gb-tags-wrap" hidden="@(_visibleActivities.Count == 0)">
             @if (activityTags.Count == 0)
             {
                 <div class="gb-tags-empty muted">@(IsLt ? "Šiai dienai nėra palankių / nepalankių veiklų." : "No Good/Bad tags for this day.")</div>
@@ -854,7 +839,7 @@ else
         var qualityLabel = GetActivityQualityLabel(quality);
         var info = GetActivityTagDescription(activity, quality);
 
-        _infoModalTitle = $"{GetActivityDisplayName(activity)} · {qualityLabel}";
+        _infoModalTitle = $"{EnumText.GetActivityName(activity)} · {qualityLabel}";
         _infoModalBody = ToMultilineMarkup(info, IsLt ? "Šiai veiklai aprašymo dar nėra." : "No description saved for this activity yet.");
         _infoModalToneClass = quality switch
         {

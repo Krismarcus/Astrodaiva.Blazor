@@ -149,6 +149,7 @@ else
 <CalendarYearSettings Db="Store.Db!" PublishedDb="Store.PublishedDb" Changed="MarkChanged" PreviewRequested="PreviewYear" />
 <div class="admin-publish-bar">
     <label class="calendar-display-toggle"><input type="checkbox" @bind="Store.Db!.ShowAspectSymbols" @bind:after="MarkChanged" /> @(IsLt ? "Rodyti planetų aspektų simbolius" : "Show aspect symbols")</label>
+    <ActivityVisibilitySettings Db="Store.Db!" Changed="MarkChanged" />
     <button type="button" class="btn btn-outline-primary" @onclick="PreviewSelectedDate">@(IsLt ? "Juodraščio peržiūra" : "Preview draft")</button>
     <span>@(IsLt ? "Juodraštis." : "Draft.")</span>
     <button type="button" class="btn btn-primary" disabled="@(_publishing || !_hasChanges)" @onclick="PublishCalendar">@(IsLt ? "Paskelbti pakeitimus" : "Publish changes")</button>
