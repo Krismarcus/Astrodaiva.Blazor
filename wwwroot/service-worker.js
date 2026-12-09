@@ -1,9 +1,9 @@
-const CACHE_NAME = "astrodaiva-shell-v20261116-language-toggle-v2";
+const CACHE_NAME = "astrodaiva-shell-v20261209-day-details";
 
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./css/app.css?v=20261116-language-toggle-v2",
+  "./css/app.css?v=20261209-day-details",
   "./manifest.webmanifest",
   "./img/astrodaiva-logo.png",
   "./img/pwa/apple-touch-icon.png",

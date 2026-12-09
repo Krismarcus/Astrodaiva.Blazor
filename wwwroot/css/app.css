@@ -983,7 +983,10 @@ a {
 }
 
 .astro-frame--planets .planet-cell--clickable:hover,
-.astro-frame--planets .planet-cell--clickable:focus-visible {
+.astro-frame--planets .planet-cell--clickable:focus-visible,
+.astro-frame--moonday .icon-btn:hover,
+.astro-frame--moonday .icon-btn:focus-visible,
+.astro-frame--events.is-clickable::before {
     background: rgba(248,252,209,.08);
     box-shadow: inset 0 0 0 1px rgba(248,252,209,.12);
 }
@@ -1221,7 +1224,7 @@ a {
     display: block;
 }
 
-/* Generic icon button (used to make icons clickable without changing layout) */
+/* Moon-day icon buttons share the planet zodiac highlight. */
 .icon-btn{
     border: none;
     background: transparent;
@@ -1229,14 +1232,11 @@ a {
     margin: 0;
     cursor: pointer;
     line-height: 0;
+    transition: background .18s ease, box-shadow .18s ease;
 }
 
-.icon-btn:focus{
-    outline: none;
-}
-
-.icon-btn:hover img{
-    filter: brightness(1.05);
+.md-side .icon-btn{
+    border-radius: var(--radius-button);
 }
 
 .muted {
@@ -1318,21 +1318,32 @@ a {
 
 /* Events list under rows */
 .astro-frame--events.is-clickable {
+    position: relative;
     cursor: pointer;
-    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 
-.astro-frame--events.is-clickable:hover,
-.astro-frame--events.is-clickable:focus-visible {
-    border-color: rgba(248,252,209,.42);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 12px 24px rgba(7,66,82,.18);
+.astro-frame--events.is-clickable::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s ease;
+}
+
+.astro-frame--events.is-clickable:hover::before,
+.astro-frame--events.is-clickable:focus-visible::before {
+    opacity: 1;
 }
 
 .events-list {
+    position: relative;
     grid-column: 1 / -1;
-    margin: .4rem 0 0 0;
-    padding-left: 0;
+    margin: 0;
+    padding: 0;
     list-style: none;
+    text-align: center;
     color: var(--PrimaryLightText, #F8FCD1);
 }
 
